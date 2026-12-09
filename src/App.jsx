@@ -1,220 +1,81 @@
-import { useEffect, useState } from 'react';
-import { buscarResumo, criarRequisicoes, listarRequisicoes } from './services/api';
+import { useCallback, useEffect, useState } from 'react';
+import { buscarResumo, criarRequisicoes, excluirRequisicoes, limparCache, listarRequisicoes } from './services/api';
+import './App.css';
+
+function dataLocal(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('pt-BR');
+}
 
 export default function App() {
-  const [quantidade, setQuantidade] = useState(10);
-  const [descricao, setDescricao] = useState('Requisicao via API');
+  const [quantidade, setQuantidade] = useState(3);
+  const [descricao, setDescricao] = useState('Análise de amostra');
   const [requisicoes, setRequisicoes] = useState([]);
   const [resumo, setResumo] = useState(null);
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [enviando, setEnviando] = useState(false);
+  const [origem, setOrigem] = useState('postgres');
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [mensagem, setMensagem] = useState('');
   const [erro, setErro] = useState('');
 
-  async function carregarDados() {
+  const carregarDados = useCallback(async (source = origem) => {
     try {
       setErro('');
-      const [listaData, resumoData] = await Promise.all([
-        listarRequisicoes(),
-        buscarResumo(),
-      ]);
-      setRequisicoes(Array.isArray(listaData) ? listaData : []);
-      setResumo(resumoData);
+      const [lista, sumario] = await Promise.all([listarRequisicoes(source), buscarResumo()]);
+      setRequisicoes(Array.isArray(lista) ? lista : lista?.requisicoes || []);
+      setResumo(sumario);
     } catch (err) {
-      setErro(
-        err.response?.data?.message ||
-          'Não foi possível conectar na API. Verifique se o back está rodando e se o CORS está liberado.'
-      );
+      setErro(err.response?.data?.message || 'Não foi possível conectar à API. Confira se o serviço está ativo em localhost:8081.');
     }
-  }
+  }, [origem]);
 
+  useEffect(() => { carregarDados(); }, [carregarDados]);
   useEffect(() => {
-    carregarDados();
-  }, []);
+    if (!autoRefresh) return undefined;
+    const timer = setInterval(() => carregarDados(), 5000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, carregarDados]);
 
-  useEffect(() => {
-    if (!autoRefresh) return;
-    const intervalo = setInterval(() => {
-      carregarDados();
-    }, 2000);
-    return () => clearInterval(intervalo);
-  }, [autoRefresh]);
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    const qtd = Number(quantidade);
-    if (!qtd || qtd < 1) {
-      setErro('Informe uma quantidade maior que zero.');
-      return;
-    }
-
+  async function executar(operacao, sucesso) {
     try {
-      setEnviando(true);
-      setErro('');
-      setMensagem('');
-      await criarRequisicoes({ quantidade: qtd, descricao });
-      setMensagem(`Enviado lote de ${qtd} requisição(ões) para a fila (202 Accepted).`);
+      setBusy(true); setErro(''); setMensagem('');
+      await operacao();
+      setMensagem(sucesso);
       await carregarDados();
     } catch (err) {
-      setErro(
-        err.response?.data?.message ||
-          'Erro ao enviar requisições para /requisicoes.'
-      );
-    } finally {
-      setEnviando(false);
-    }
+      setErro(err.response?.data?.message || 'A operação não foi concluída. Verifique a conexão com a API.');
+    } finally { setBusy(false); }
   }
 
-  return (
-    <div style={{ maxWidth: 960, margin: '32px auto', padding: '0 16px', fontFamily: 'sans-serif' }}>
-      <h1>Fila Lab — Painel de Testes</h1>
-      <p style={{ color: '#555' }}>
-        Disparo assíncrono via RabbitMQ, acompanhamento no PostgreSQL e leitura com cache no Redis.
-      </p>
+  function enviar(event) {
+    event.preventDefault();
+    const qtd = Number(quantidade);
+    if (!Number.isInteger(qtd) || qtd < 1 || qtd > 500) { setErro('Informe uma quantidade entre 1 e 500.'); return; }
+    executar(() => criarRequisicoes({ quantidade: qtd, descricao }), `${qtd} requisição(ões) enviada(s) para processamento.`);
+  }
 
-      {erro && (
-        <div style={{ background: '#ffe5e5', color: '#900', padding: 12, borderRadius: 6, marginBottom: 16 }}>
-          {erro}
-        </div>
-      )}
-
-      {mensagem && (
-        <div style={{ background: '#e6f7ed', color: '#135e29', padding: 12, borderRadius: 6, marginBottom: 16 }}>
-          {mensagem}
-        </div>
-      )}
-
-      {/* Formulário de envio */}
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          display: 'flex',
-          gap: 12,
-          flexWrap: 'wrap',
-          alignItems: 'end',
-          padding: 16,
-          border: '1px solid #ddd',
-          borderRadius: 8,
-          marginBottom: 20,
-        }}
-      >
-        <div>
-          <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Quantidade</label>
-          <input
-            type="number"
-            min={1}
-            max={500}
-            value={quantidade}
-            onChange={(e) => setQuantidade(e.target.value)}
-            style={{ padding: '8px 10px', width: 110 }}
-          />
-        </div>
-
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>Descrição</label>
-          <input
-            type="text"
-            value={descricao}
-            onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Ex: Teste de lote"
-            style={{ padding: '8px 10px', width: '100%', boxSizing: 'border-box' }}
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={enviando}
-          style={{ padding: '9px 16px', cursor: 'pointer' }}
-        >
-          {enviando ? 'Enviando...' : 'Disparar na Fila'}
-        </button>
-
-        <button
-          type="button"
-          onClick={carregarDados}
-          style={{ padding: '9px 14px', cursor: 'pointer' }}
-        >
-          Atualizar Agora
-        </button>
-
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14 }}>
-          <input
-            type="checkbox"
-            checked={autoRefresh}
-            onChange={(e) => setAutoRefresh(e.target.checked)}
-          />
-          Auto-atualizar (2s)
-        </label>
-      </form>
-
-      {/* Resumo / Cache */}
-      <div
-        style={{
-          padding: 16,
-          border: '1px solid #ddd',
-          borderRadius: 8,
-          marginBottom: 20,
-          background: '#fafafa',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-          <strong>Resumo (/requisicoes/resumo)</strong>
-          {resumo?.origem && (
-            <span
-              style={{
-                padding: '4px 10px',
-                borderRadius: 12,
-                fontSize: 12,
-                fontWeight: 'bold',
-                background: resumo.origem === 'REDIS_CACHE' ? '#e0f2fe' : '#fef3c7',
-                color: resumo.origem === 'REDIS_CACHE' ? '#0369a1' : '#92400e',
-              }}
-            >
-              Origem: {resumo.origem}
-            </span>
-          )}
-        </div>
-
-        <pre style={{ marginTop: 10, marginBottom: 0, overflowX: 'auto' }}>
-          {resumo ? JSON.stringify(resumo, null, 2) : 'Carregando resumo...'}
-        </pre>
+  return <main className="app-shell">
+    <header className="topbar"><a className="brand" href="#inicio"><span className="brand-mark">F</span> fila<span>lab</span></a><div className="api-state"><i /> API <b>localhost:8081</b></div></header>
+    <section className="intro" id="inicio"><div className="eyebrow"><span /> PAINEL DE OPERAÇÕES</div><h1>Requisições,<br/><em>em movimento.</em></h1><p>Dispare tarefas e acompanhe o processamento em tempo real.</p></section>
+    {erro && <div className="notice error" role="alert">{erro}<button onClick={() => setErro('')} aria-label="Fechar">×</button></div>}
+    {mensagem && <div className="notice success" role="status">✓ &nbsp;{mensagem}<button onClick={() => setMensagem('')} aria-label="Fechar">×</button></div>}
+    <section className="workspace">
+      <div className="panel create-panel"><div className="panel-heading"><div><span className="step">01 / NOVA TAREFA</span><h2>Criar requisições</h2></div><span className="icon-badge">↗</span></div>
+        <form onSubmit={enviar}><label htmlFor="descricao">Descrição <span>opcional</span></label><input id="descricao" value={descricao} onChange={e => setDescricao(e.target.value)} placeholder="Ex: Análise de amostra" maxLength={180}/>
+          <label htmlFor="quantidade">Quantidade <span>máximo 500</span></label><div className="quantity-row"><button type="button" onClick={() => setQuantidade(String(Math.max(1, Number(quantidade) - 1)))} aria-label="Diminuir">−</button><input id="quantidade" type="number" min="1" max="500" value={quantidade} onChange={e => setQuantidade(e.target.value)}/><button type="button" onClick={() => setQuantidade(String(Math.min(500, Number(quantidade) + 1)))} aria-label="Aumentar">+</button></div>
+          <button className="button primary submit" disabled={busy} type="submit">{busy ? 'Enviando…' : 'Enviar para processamento'} <span>↗</span></button>
+        </form><div className="hint"><span>⌁</span> Processamento assíncrono via fila</div>
       </div>
-
-      {/* Lista de requisições */}
-      <div style={{ border: '1px solid #ddd', borderRadius: 8, overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-          <thead>
-            <tr style={{ background: '#f3f4f6', textAlign: 'left' }}>
-              <th style={{ padding: 10 }}>ID</th>
-              <th style={{ padding: 10 }}>Descrição</th>
-              <th style={{ padding: 10 }}>Status</th>
-              <th style={{ padding: 10 }}>Criado em</th>
-              <th style={{ padding: 10 }}>Processado em</th>
-            </tr>
-          </thead>
-          <tbody>
-            {requisicoes.length === 0 ? (
-              <tr>
-                <td colSpan={5} style={{ padding: 14, textAlign: 'center', color: '#666' }}>
-                  Nenhuma requisição encontrada ainda.
-                </td>
-              </tr>
-            ) : (
-              requisicoes.map((item) => (
-                <tr key={item.id} style={{ borderTop: '1px solid #eee' }}>
-                  <td style={{ padding: 10 }}>{item.id}</td>
-                  <td style={{ padding: 10 }}>{item.descricao}</td>
-                  <td style={{ padding: 10 }}>
-                    <strong>{item.status}</strong>
-                  </td>
-                  <td style={{ padding: 10 }}>{item.criadoEm}</td>
-                  <td style={{ padding: 10 }}>{item.processadoEm || '—'}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      <div className="panel summary-panel"><div className="panel-heading"><div><span className="step">02 / VISÃO GERAL</span><h2>Resumo</h2></div><button className="icon-button" onClick={() => carregarDados()} aria-label="Atualizar resumo">↻</button></div>
+        <div className="summary-content">{resumo && typeof resumo === 'object' ? Object.entries(resumo).filter(([key]) => key.toLowerCase() !== 'origem').slice(0, 4).map(([key, value]) => <div className="metric" key={key}><span>{key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}</span><strong>{typeof value === 'object' ? JSON.stringify(value) : value ?? '—'}</strong></div>) : <div className="summary-empty">Resumo indisponível</div>}</div>
+        <div className="cache-note"><span className="cache-dot"/> Cache <strong>{resumo?.origem || 'Redis'}</strong></div>
       </div>
-    </div>
-  );
+    </section>
+    <section className="panel list-panel"><div className="list-header"><div><span className="step">03 / ACOMPANHAMENTO</span><h2>Requisições <span className="count">{requisicoes.length}</span></h2></div><div className="list-actions"><label className="refresh-toggle"><input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)}/> Atualização automática</label><button className="button secondary" disabled={busy} onClick={() => executar(limparCache, 'Cache do Redis removido.')}>Limpar cache</button><button className="button danger" disabled={busy} onClick={() => { if (window.confirm('Apagar todas as requisições do PostgreSQL?')) executar(excluirRequisicoes, 'Requisições removidas do PostgreSQL.'); }}>Apagar dados</button><button className="icon-button refresh" onClick={() => carregarDados()} aria-label="Atualizar lista">↻</button></div></div>
+      <div className="table-tools"><div className="tabs"><button className={origem === 'postgres' ? 'active' : ''} onClick={() => setOrigem('postgres')}>PostgreSQL</button><button className={origem === 'redis' ? 'active' : ''} onClick={() => setOrigem('redis')}>Redis cache</button></div><span className="live"><i/> {autoRefresh ? 'ATUALIZA A CADA 5S' : 'ATUALIZAÇÃO MANUAL'}</span></div>
+      <div className="table-wrap"><table><thead><tr><th>ID</th><th>DESCRIÇÃO</th><th>STATUS</th><th>CRIADO EM</th><th>PROCESSADO EM</th></tr></thead><tbody>{requisicoes.length ? requisicoes.map((item, i) => <tr key={item.id ?? i}><td className="id-cell">#{item.id}</td><td className="description-cell">{item.descricao || '—'}</td><td><span className={`status ${String(item.status || '').toLowerCase().replace(/\s/g, '-')}`}>{item.status || 'Pendente'}</span></td><td>{dataLocal(item.criadoEm)}</td><td>{dataLocal(item.processadoEm)}</td></tr>) : <tr><td colSpan="5" className="empty-state"><span>⌁</span><strong>Nenhuma requisição por aqui</strong><small>Crie uma tarefa para começar o acompanhamento.</small></td></tr>}</tbody></table></div>
+      <footer className="list-footer"><span>Exibindo <b>{requisicoes.length}</b> requisições</span><span>Fonte: <b>{origem === 'redis' ? 'Redis' : 'PostgreSQL'}</b></span></footer>
+    </section><footer className="page-footer"><span>FILALAB <i>•</i> PAINEL DE CONTROLE</span><span>PROCESSAMENTO ASSÍNCRONO</span></footer>
+  </main>;
 }
