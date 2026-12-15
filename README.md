@@ -1,16 +1,32 @@
-# React + Vite
+# FilaLab Front
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## Publicar a imagem no Docker Hub
 
-Currently, two official plugins are available:
+No diretório do projeto, faça login no Docker Hub e construa/envie a imagem:
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```sh
+docker login
+docker build -t netoad/filalabfront:latest .
+docker push netoad/filalabfront:latest
+```
 
-## React Compiler
+## Rodar em outra máquina
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Instale Docker com Docker Compose, crie um arquivo `.env` ao lado do `docker-compose.yml` com o endereço da API acessível pelo navegador:
 
-## Expanding the ESLint configuration
+```env
+API_URL=http://IP_OU_DOMINIO_DA_API:8081
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Depois execute:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+O front ficará disponível em `http://IP_DA_MAQUINA:8080`. A URL da API é aplicada quando o container inicia; não é necessário reconstruir a imagem para mudar de servidor.
+
+O endereço configurado em `API_URL` precisa ser acessível pelo navegador do usuário, e a API deve permitir requisições CORS da origem do front (por exemplo, `http://IP_DA_MAQUINA:8080`). `localhost` só funciona quando o navegador e a API estão na mesma máquina.
+
+Para atualizar depois de publicar uma nova versão, rode `docker compose pull` e `docker compose up -d` novamente.

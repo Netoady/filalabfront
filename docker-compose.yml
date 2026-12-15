@@ -1,0 +1,11 @@
+services:
+  front:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: netoad/filalabfront:latest
+    ports:
+      - "8080:80"
+    environment:
+      API_URL: ${API_URL:-http://localhost:8081}
+    restart: unless-stopped

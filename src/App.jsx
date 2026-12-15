@@ -56,7 +56,7 @@ export default function App() {
   }
 
   return <main className="app-shell">
-    <header className="topbar"><a className="brand" href="#inicio"><span className="brand-mark">F</span> fila<span>lab</span></a><div className="api-state"><i /> API <b>localhost:8081</b></div></header>
+    <header className="topbar"><a className="brand" href="#inicio"><span className="brand-mark">F</span> fila<span>lab</span></a><div className="api-state"><i /> API <b>{window.__APP_CONFIG__?.API_URL || import.meta.env.VITE_API_URL || 'localhost:8081'}</b></div></header>
     <section className="intro" id="inicio"><div className="eyebrow"><span /> PAINEL DE OPERAÇÕES</div><h1>Requisições,<br/><em>em movimento.</em></h1><p>Dispare tarefas e acompanhe o processamento em tempo real.</p></section>
     {erro && <div className="notice error" role="alert">{erro}<button onClick={() => setErro('')} aria-label="Fechar">×</button></div>}
     {mensagem && <div className="notice success" role="status">✓ &nbsp;{mensagem}<button onClick={() => setMensagem('')} aria-label="Fechar">×</button></div>}
